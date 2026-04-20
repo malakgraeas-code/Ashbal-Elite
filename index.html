@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>منصة Ashbal Elite</title>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <style>
+        :root { --primary: #2c3e50; --accent: #3498db; --success: #27ae60; --bg: #f4f7f6; }
+        body { font-family: 'Segoe UI', Tahoma, sans-serif; background: var(--bg); margin: 0; padding-bottom: 80px; }
+        #login-screen { position: fixed; inset: 0; background: var(--primary); z-index: 2000; display: flex; align-items: center; justify-content: center; padding: 20px; }
+        .login-card { background: white; padding: 30px; border-radius: 20px; width: 100%; max-width: 350px; text-align: center; box-shadow: 0 10px 30px rgba(0,0,0,0.3); }
+        .login-card input { width: 100%; padding: 12px; margin: 10px 0; border-radius: 8px; border: 1px solid #ddd; display: block; box-sizing: border-box; }
+        .container { max-width: 1200px; margin: auto; padding: 15px; display: none; }
+        .card { background: white; border-radius: 15px; padding: 15px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); margin-bottom: 20px; }
+        .header-bar { display: flex; justify-content: space-between; align-items: center; background: var(--accent); color: white; padding: 12px; border-radius: 10px; margin-bottom: 15px; }
+        .manual-btn { background: var(--success); color: white; border: none; padding: 6px 10px; border-radius: 5px; cursor: pointer; font-size: 12px; }
+        .table-wrapper { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; min-width: 600px; }
+        th, td { border: 1px solid #eee; padding: 10px; text-align: center; font-size: 13px; }
+        th { background: #f8f9fa; }
+        .is-present { background: #d4edda !important; font-weight: bold; }
+        .bottom-nav { background: white; display: flex; position: fixed; bottom: 0; width: 100%; height: 70px; border-top: 1px solid #ddd; }
+        .nav-btn { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; opacity: 0.5; }
+        .nav-btn.active { opacity: 1; color: var(--accent); border-top: 3px solid var(--accent); }
+        .btn { border: none; padding: 12px; border-radius: 8px; cursor: pointer; font-weight: bold; width: 100%; margin-top: 10px; color: white; }
+        @media print { .no-print, .manual-btn, .bottom-nav, #login-screen { display: none !important; } }
+    </style>
+</head>
+<body>
+
+<div id="login-screen">
+    <div class="login-card">
+        <h2 style="color: var(--primary);">قفل المنصة</h2>
+        <div id="auth-area">
+            <input type="text" id="entry-name" placeholder="الاسم (لأول مرة)">
+            <input type="password" id="entry-pass" placeholder="كلمة المرور">
+            <button class="btn" style="background: var(--accent);" onclick="handleAuth()">دخول / تسجيل</button>
+        </div>
+    </div>
+</div>
+
+<div class="container" id="main-app">
+    <div class="header-bar no-print">
+        <span id="user-display">أهلاً بك</span>
+        <select id="classSelector" onchange="switchClass()"></select>
+    </div>
+
+    <div id="page-scan" class="page">
+        <div class="card" style="text-align: center;">
+            <div id="reader" style="width: 100%;"></div>
+            <div id="scan-status" style="margin-top:10px; font-weight:bold;">جاهز...</div>
+        </div>
+    </div>
+
+    <div id="page-admin" class="page" style="display: none;">
+        <div class="card no-print">
+            <textarea id="bulk-names" style="width:100%; height:80px;" placeholder="ضع الأسماء هنا (كل اسم في سطر)..."></textarea>
+            <button class="btn" style="background:var(--success);" onclick="addMembers()">إضافة الأسماء 🚀</button>
+        </div>
+        <div class="card">
+            <div class="table-wrapper">
+                <table>
+                    <thead><tr id="thead-row"></tr></thead>
+                    <tbody id="tbody-rows"></tbody>
+                </table>
+            </div>
+            <button class="btn no-print" style="background:var(--primary);" onclick="window.print()">تحميل PDF / طباعة 🖨️</button>
+        </div>
+    </div>
+</div>
+
+<nav class="bottom-nav no-print">
+    <div class="nav-btn active" onclick="showPage('scan', this)"><span>📸</span><span>الكاميرا</span></div>
+    <div class="nav-btn" onclick="showPage('admin', this)"><span>📊</span><span>الجدول</span></div>
+</nav>
+
+<script>
+    let user = JSON.parse(localStorage.getItem('ELITE_USER'));
+    let db = JSON.parse(localStorage.getItem('ELITE_DATA')) || { active: "أشبال", classes: { "أشبال": { members: [], logs: {} } } };
+
+    function handleAuth() {
+        let n = document.getElementById('entry-name').value;
+        let p = document.getElementById('entry-pass').value;
+        
+        if(!user) { // أول مرة يسجل
+            if(n && p) {
+                user = { name: n, pass: p };
+                localStorage.setItem('ELITE_USER', JSON.stringify(user));
+                alert("تم إعداد الحساب!");
+                enterApp();
+            }
+        } else { // مسجل قبل كدة
+            if(p === user.pass) { enterApp(); } else { alert("الباسورد خطأ!"); }
+        }
+    }
+
+    function enterApp() {
+        document.getElementById('login-screen').style.display = 'none';
+        document.getElementById('main-app').style.display = 'block';
+        document.getElementById('user-display').innerText = user.name;
+        refreshUI();
+        initScanner();
+    }
+
+    function showPage(p, btn) {
+        document.querySelectorAll('.page').forEach(x => x.style.display = 'none');
+        document.getElementById('page-'+p).style.display = 'block';
+        document.querySelectorAll('.nav-btn').forEach(x => x.classList.remove('active'));
+        btn.classList.add('active');
+        if(p === 'admin') refreshUI();
+    }
+
+    function addMembers() {
+        let names = document.getElementById('bulk-names').value.split('\n');
+        names.forEach(n => { if(n.trim() && !db.classes[db.active].members.includes(n.trim())) db.classes[db.active].members.push(n.trim()); });
+        save(); document.getElementById('bulk-names').value = '';
+    }
+
+    function mark(name) {
+        let key = new Date().toISOString().split('T')[0];
+        let c = db.classes[db.active];
+        if(!c.logs[name]) c.logs[name] = [];
+        if(!c.logs[name].includes(key)) { c.logs[name].push(key); save(); play(true); } else { play(false); }
+    }
+
+    function play(isNew) {
+        let a = new AudioContext(); let o = a.createOscillator(); o.connect(a.destination);
+        o.frequency.value = isNew ? 800 : 300; o.start(); o.stop(a.currentTime + 0.2);
+        if(isNew && navigator.vibrate) navigator.vibrate(200);
+    }
+
+    function save() { localStorage.setItem('ELITE_DATA', JSON.stringify(db)); refreshUI(); }
+
+    function refreshUI() {
+        let c = db.classes[db.active];
+        document.getElementById('classSelector').innerHTML = Object.keys(db.classes).map(x => `<option ${x===db.active?'selected':''}>${x}</option>`).join('');
+        let days = new Date(new Date().getFullYear(), new Date().getMonth()+1, 0).getDate();
+        
+        let h = '<th>الاسم</th>';
+        for(let i=1; i<=days; i++) h += `<th>${i}</th>`;
+        h += '<th class="no-print">يدوي</th>';
+        document.getElementById('thead-row').innerHTML = h;
+
+        document.getElementById('tbody-rows').innerHTML = c.members.sort().map(m => {
+            let r = `<td>${m}</td>`;
+            for(let i=1; i<=days; i++) {
+                let ok = c.logs[m] && c.logs[m].includes(`${new Date().getFullYear()}-${new Date().getMonth()+1}-${i < 10 ? '0'+i : i}`);
+                r += `<td class="${ok?'is-present':''}">${ok?'✔':'-'}</td>`;
+            }
+            r += `<td class="no-print"><button class="manual-btn" onclick="mark('${m}')">✅</button></td>`;
+            return `<tr>${r}</tr>`;
+        }).join('');
+    }
+
+    function initScanner() {
+        const scanner = new Html5QrcodeScanner("reader", { fps: 10, qrbox: 250 });
+        scanner.render(text => {
+            if(db.classes[db.active].members.includes(text.trim())) {
+                mark(text.trim());
+                document.getElementById('scan-status').innerText = "تم: " + text;
+            }
+        });
+    }
+
+    function switchClass() { db.active = document.getElementById('classSelector').value; save(); }
+</script>
+</body>
+</html>
